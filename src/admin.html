@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="hi-Latn">
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<meta name="robots" content="noindex" />
+<title>Bambai Safar admin</title>
+<style>
+  body { margin: 0 auto; max-width: 640px; padding: 28px 20px 80px; background: #0e1719; color: #f6f0e2; font: 16px/1.5 system-ui, sans-serif }
+  h2 { margin: 34px 0 8px; font-size: 20px }
+  label { display: block; margin: 12px 0 }
+  input:not([type=checkbox]), textarea { display: block; box-sizing: border-box; width: 100%; margin-top: 4px; padding: 10px; border: 1px solid #4a5a5c; border-radius: 8px; background: #17272b; color: inherit; font: inherit }
+  button { padding: 11px 18px; border: 0; border-radius: 8px; background: #f0b323; color: #0e1719; font: 600 16px system-ui, sans-serif; cursor: pointer }
+  input[type=checkbox] { width: 20px; height: 20px; vertical-align: -4px }
+  #now { display: block; max-width: 100%; max-height: 220px; margin: 12px 0; border-radius: 8px }
+  [hidden] { display: none !important }
+  small, #log { color: #b9b8ac }
+  #msg { position: sticky; top: 0; min-height: 24px; padding: 8px 0; background: #0e1719; color: #f0b323 }
+</style>
+<h1>Bambai Safar admin</h1>
+<div id="msg" role="status"></div>
+<form id="login"><label>Admin key<input id="key" type="password" autocomplete="current-password" required /></label><button>Kholo</button></form>
+<main hidden>
+  <p id="online"></p>
+  <form id="live">
+    <h2>Maintenance</h2>
+    <label><input type="checkbox" name="maintenance" /> Game band rakho</label>
+    <label>Player ko kya dikhe<textarea name="maintenanceMessage" maxlength="200" required></textarea></label>
+    <h2>Force update</h2>
+    <label>Android: sabse purana chalne wala build<input name="minAndroidBuild" type="number" min="0" required /><small>versionCode. 0 = band. Naya version Play Store par sabko milne ke baad hi badhao.</small></label>
+    <label>iPhone: sabse purana chalne wala build<input name="minIosBuild" type="number" min="0" required /></label>
+    <label>App Store link<input name="iosUrl" type="url" placeholder="https://apps.apple.com/..." /></label>
+    <label>Player ko kya dikhe<textarea name="updateMessage" maxlength="200" required></textarea></label>
+    <button>Save karo</button>
+  </form>
+  <form id="banner">
+    <h2>Banner</h2>
+    <small>Game khulne par sabko dikhega. Chaudi photo achhi lagegi, jaise 1200 x 600. PNG, JPG ya WebP, 1 MB tak.</small>
+    <img id="now" alt="Abhi ka banner" hidden />
+    <label>Photo<input name="file" type="file" accept="image/png,image/jpeg,image/webp" required /></label>
+    <label>Dabane par khule (zaroori nahi)<input name="link" type="url" placeholder="https://..." /></label>
+    <button>Banner lagao</button> <button type="button" id="off" hidden>Banner hatao</button>
+  </form>
+  <form id="push">
+    <h2>Notification bhejo</h2>
+    <small id="phones"></small>
+    <label>Title<input name="title" maxlength="60" required /></label>
+    <label>Message<textarea name="body" maxlength="200" required></textarea></label>
+    <button>Sabko bhejo</button>
+    <div id="log"></div>
+  </form>
+</main>
+<script>
+  const $ = (s) => document.querySelector(s), live = $('#live').elements;
+  let key = sessionStorage.getItem('key') || '';
+  const say = (s) => ($('#msg').textContent = s);
+  async function api(method, path, body) {
+    const file = body instanceof Blob;
+    const r = await fetch(path, { method, headers: { 'X-Admin-Key': key, 'Content-Type': file ? body.type : 'application/json' }, body: file ? body : body && JSON.stringify(body) });
+    const j = await r.json();
+    if (!j.ok) throw Error(j.error.message);
+    return j;
+  }
+  function pushInfo(p) {
+    $('#phones').textContent = p.ready ? `${p.phones} phone ne haan kaha hai` : 'Firebase abhi set nahi hai';
+    $('#push button').disabled = !p.ready;
+    $('#log').replaceChildren(...p.log.map((l) => Object.assign(document.createElement('p'), { textContent: `${l.created_at} UTC · ${l.title} · ${l.status} · ${l.sent} gaye, ${l.failed} fail, ${l.removed} hataye` })));
+    if (p.log.some((l) => l.status === 'sending')) setTimeout(() => api('GET', '/api/admin/live').then((j) => pushInfo(j.push), (e) => say(e.message)), 4000);
+  }
+  function fill(j) {
+    for (const [k, v] of Object.entries(j.live)) k === 'maintenance' ? (live[k].checked = v) : (live[k].value = v);
+    pushInfo(j.push);
+    $('#online').textContent = `Abhi online: ${j.online.players} log, ${j.online.rooms} room`;
+    $('#now').hidden = $('#off').hidden = !j.banner;
+    if (j.banner) $('#now').src = '/api/banner/' + j.banner.id;
+    $('#login').hidden = true;
+    $('main').hidden = false;
+  }
+  const open = () => api('GET', '/api/admin/live').then((j) => { sessionStorage.setItem('key', key); say(''); fill(j); }, (e) => { sessionStorage.removeItem('key'); say(e.message); });
+  $('#login').onsubmit = (e) => { e.preventDefault(); key = $('#key').value; open(); };
+  $('#live').onsubmit = (e) => {
+    e.preventDefault();
+    const b = { maintenance: live.maintenance.checked, maintenanceMessage: live.maintenanceMessage.value, updateMessage: live.updateMessage.value, minAndroidBuild: +live.minAndroidBuild.value, minIosBuild: +live.minIosBuild.value, iosUrl: live.iosUrl.value.trim() };
+    if ((b.maintenance || b.minAndroidBuild || b.minIosBuild) && !confirm('Isse players ka game ruk sakta hai. Save karein?')) return;
+    api('PUT', '/api/admin/live', b).then((j) => { fill(j); say('Save ho gaya'); }, (e) => say(e.message));
+  };
+  $('#banner').onsubmit = (e) => {
+    e.preventDefault();
+    const f = e.target.elements;
+    api('POST', '/api/admin/banner?link=' + encodeURIComponent(f.link.value.trim()), f.file.files[0]).then((j) => { e.target.reset(); fill(j); say('Banner lag gaya'); }, (e) => say(e.message));
+  };
+  $('#off').onclick = () => confirm('Banner hata dein?') && api('DELETE', '/api/admin/banner').then((j) => { fill(j); say('Banner hat gaya'); }, (e) => say(e.message));
+  $('#push').onsubmit = (e) => {
+    e.preventDefault();
+    const f = e.target.elements;
+    if (!confirm(`Sabko bhejein?\n\n${f.title.value}\n${f.body.value}`)) return;
+    api('POST', '/api/admin/push', { title: f.title.value, body: f.body.value }).then(() => { e.target.reset(); say('Ja raha hai...'); return open(); }).catch((e) => say(e.message));
+  };
+  if (key) open();
+</script>
+</html>

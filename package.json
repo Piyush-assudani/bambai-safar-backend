@@ -1,0 +1,18 @@
+{
+  "name": "bambai-safar-backend",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Node.js backend API for Bambai Safar (open-world Mumbai driving game)",
+  "type": "module",
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/server.js",
+    "dev": "node --disable-warning=ExperimentalWarning --watch src/server.js",
+    "test": "node --disable-warning=ExperimentalWarning --test tests/*.test.js"
+  },
+  "dependencies": {
+    "ws": "^8.23.4"
+  }
+}
