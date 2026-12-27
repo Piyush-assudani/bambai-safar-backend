@@ -46,7 +46,9 @@ npm test
 | `POST` | `/api/push/register`, `/api/push/unregister` | No | Save or drop a phone's push `token` |
 | `WS` | `/ws` | Origin | Rooms of at most 10 players (`src/rooms.js`), in memory only |
 | `GET` | `/api/banner/:id` | No | The banner picture |
-| `POST` / `DELETE` | `/api/admin/banner` | `X-Admin-Key` | Upload (`?link=https://...`, PNG/JPG/WebP up to 1 MB) or remove the banner |
+| `POST` | `/api/admin/banner` | `X-Admin-Key` | Add a banner, at most 10 (`?mode=once\|always&link=https://...`, PNG/JPG/WebP up to 1 MB). `once`: a single time per phone; `always`: at every start of the game |
+| `DELETE` | `/api/admin/banner/:id` | `X-Admin-Key` | Remove one banner |
+| `GET` | `/api/admin/rooms` | `X-Admin-Key` | Rooms with the players in them |
 | `GET` | `/admin` | Page | Admin page |
 | `GET` / `PUT` | `/api/admin/live` | `X-Admin-Key` | Read / change maintenance and force update |
 | `POST` | `/api/admin/push` | `X-Admin-Key` | Send a notification to every saved phone |
@@ -108,6 +110,16 @@ curl -s -X POST http://127.0.0.1:4000/api/sawaari/start \
 5. Open `https://your-server/admin`.
 
 Only builds made after step 2 listen to these switches. Raise the minimum build only after the new version is available to everyone on Play. If the server cannot be reached the game opens as usual.
+
+### Hosting
+
+`Dockerfile` runs on any host that takes a container (Railway, Render, Fly, a VPS). Give it:
+
+- a **persistent disk mounted at `/data`** (banner, push tokens, switches);
+- the variables `JWT_SECRET`, `ADMIN_KEY`, and `TRUST_PROXY=1` when the host puts HTTPS in front, which nearly all do;
+- **one instance only** and no sleeping when idle.
+
+The game uses plain WebSockets (`wss://your-server/ws`) on the same address. Socket.IO is not needed: phones have WebSocket built in, and reconnecting, rooms and heartbeats are in `frontend/src/net.js` and `src/rooms.js`.
 
 **Rooms** need a host that allows WebSockets and keeps ONE process running: rooms live in that process, so do not start several copies. Try them with test drivers: `node tests/bots.mjs ws://127.0.0.1:4000/ws 5`.
 

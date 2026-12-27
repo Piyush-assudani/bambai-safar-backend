@@ -3,56 +3,124 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
 <meta name="robots" content="noindex" />
+<meta name="color-scheme" content="light" />
 <title>Bambai Safar admin</title>
 <style>
-  body { margin: 0 auto; max-width: 640px; padding: 28px 20px 80px; background: #0e1719; color: #f6f0e2; font: 16px/1.5 system-ui, sans-serif }
-  h2 { margin: 34px 0 8px; font-size: 20px }
-  label { display: block; margin: 12px 0 }
-  input:not([type=checkbox]), textarea { display: block; box-sizing: border-box; width: 100%; margin-top: 4px; padding: 10px; border: 1px solid #4a5a5c; border-radius: 8px; background: #17272b; color: inherit; font: inherit }
-  button { padding: 11px 18px; border: 0; border-radius: 8px; background: #f0b323; color: #0e1719; font: 600 16px system-ui, sans-serif; cursor: pointer }
-  input[type=checkbox] { width: 20px; height: 20px; vertical-align: -4px }
-  #now { display: block; max-width: 100%; max-height: 220px; margin: 12px 0; border-radius: 8px }
+  :root { --ink: #1b2a2e; --soft: #5d6b6f; --line: #dfe5e6; --bg: #f4f7f7; --go: #f0b323; --sea: #17555f; --bad: #b3261e }
+  * { box-sizing: border-box }
   [hidden] { display: none !important }
-  small, #log { color: #b9b8ac }
-  #msg { position: sticky; top: 0; min-height: 24px; padding: 8px 0; background: #0e1719; color: #f0b323 }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, 'Noto Sans Devanagari', sans-serif }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px max(20px, calc(50vw - 480px)); background: #fff; border-bottom: 1px solid var(--line) }
+  h1 { margin: 0; font-size: 19px }
+  h2 { margin: 0 0 4px; font-size: 22px; line-height: 1.25 }
+  main, #login { max-width: 1000px; margin: 0 auto; padding: 24px 20px 90px }
+  #login { max-width: 400px; padding-top: 14vh }
+  nav { display: flex; gap: 4px; margin-bottom: 26px; overflow-x: auto }
+  nav button { flex: none; padding: 9px 15px; background: none; color: var(--soft) }
+  nav button[aria-selected='true'] { background: #dcebed; color: var(--sea) }
+  button { padding: 11px 18px; border: 0; border-radius: 9px; background: var(--go); color: #2a1f02; font: 650 16px/1.3 inherit; font-family: inherit; cursor: pointer }
+  button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px solid #6fb3bd; outline-offset: 1px }
+  button:disabled { background: #e4e8e9; color: #7c898c; cursor: default }
+  button.quiet { background: none; color: var(--bad); padding-inline: 10px }
+  form { max-width: 560px }
+  label { display: block; margin: 16px 0 0; font-weight: 600 }
+  label small, .hint { display: block; color: var(--soft); font-size: 14px; font-weight: 400 }
+  input:not([type=checkbox]), textarea { display: block; width: 100%; margin-top: 5px; padding: 10px 12px; border: 1px solid #bccacc; border-radius: 9px; background: #fff; color: inherit; font: inherit }
+  .switch { display: flex; align-items: center; gap: 10px; padding: 14px; border-radius: 10px; background: #fff; border: 1px solid var(--line) }
+  .switch input { width: 22px; height: 22px; accent-color: var(--bad) }
+  .switch:has(:checked) { border-color: var(--bad); color: var(--bad) }
+  form button { margin-top: 18px }
+  section h2:not(:first-child) { margin-top: 36px }
+  #msg { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); max-width: 90vw; padding: 11px 18px; border-radius: 10px; background: var(--ink); color: #fff }
+  #msg:empty { display: none }
+  #rooms { display: grid; gap: 26px; margin-top: 20px }
+  .room h3 { display: flex; justify-content: space-between; margin: 0 0 6px; font-size: 17px }
+  .room h3 span { color: var(--soft); font-weight: 500 }
+  table { width: 100%; border-collapse: collapse; background: #fff; border: 1px solid var(--line) }
+  th, td { padding: 10px 14px; text-align: left; border-bottom: 1px solid var(--line) }
+  th { color: var(--soft); font-size: 14px; font-weight: 500 }
+  tr:last-child td { border-bottom: 0 }
+  td:first-child { font-weight: 650 }
+  td:last-child, th:last-child { text-align: right; font-variant-numeric: tabular-nums }
+  #banners { display: grid; gap: 12px; margin: 16px 0 34px; padding: 0; list-style: none }
+  #banners li { display: flex; align-items: center; gap: 16px; padding: 10px; background: #fff; border: 1px solid var(--line); border-radius: 10px }
+  #banners img { width: 150px; height: 76px; object-fit: cover; border-radius: 6px; background: var(--bg) }
+  #banners div { flex: 1; min-width: 0; font-weight: 650 }
+  #banners small { display: block; overflow: hidden; color: var(--soft); font-size: 14px; font-weight: 400; text-overflow: ellipsis }
+  fieldset { margin: 16px 0 0; padding: 0; border: 0 }
+  legend { padding: 0; font-weight: 600 }
+  .pick { display: flex; align-items: flex-start; gap: 10px; margin-top: 8px; padding: 12px 14px; background: #fff; border: 1px solid var(--line); border-radius: 10px }
+  .pick input { width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--sea) }
+  .pick:has(:checked) { border-color: var(--sea) }
+  @media (max-width: 560px) { th:nth-child(4), td:nth-child(4) { display: none } th, td { padding: 9px 10px } #banners li { flex-wrap: wrap } }
 </style>
-<h1>Bambai Safar admin</h1>
+<form id="login">
+  <h2>Bambai Safar admin</h2>
+  <label>Admin key<input id="key" type="password" autocomplete="current-password" required /></label>
+  <button>Kholo</button>
+</form>
+<div id="app" hidden>
+  <header><h1>Bambai Safar admin</h1><button type="button" class="quiet" id="out">Bahar niklo</button></header>
+  <main>
+    <nav role="tablist">
+      <button type="button" role="tab" data-tab="online">Abhi online</button>
+      <button type="button" role="tab" data-tab="live">Game band / update</button>
+      <button type="button" role="tab" data-tab="banner">Banner</button>
+      <button type="button" role="tab" data-tab="push">Notification</button>
+    </nav>
+    <section data-page="online">
+      <h2 id="count"></h2>
+      <p class="hint" id="countnote"></p>
+      <div id="rooms"></div>
+    </section>
+    <section data-page="live" hidden>
+      <form id="live">
+        <h2>Maintenance</h2>
+        <label class="switch"><input type="checkbox" name="maintenance" /> Game sabke liye band rakho</label>
+        <label>Player ko kya dikhe<textarea name="maintenanceMessage" maxlength="200" rows="2" required></textarea></label>
+        <h2>Force update</h2>
+        <label>Android ka sabse purana chalne wala build<small>versionCode. 0 ka matlab band. Naya version Play Store par sabko milne ke baad hi badhao.</small><input name="minAndroidBuild" type="number" min="0" required /></label>
+        <label>iPhone ka sabse purana chalne wala build<input name="minIosBuild" type="number" min="0" required /></label>
+        <label>App Store link<input name="iosUrl" type="url" placeholder="https://apps.apple.com/..." /></label>
+        <label>Player ko kya dikhe<textarea name="updateMessage" maxlength="200" rows="2" required></textarea></label>
+        <button>Save karo</button>
+      </form>
+    </section>
+    <section data-page="banner" hidden>
+      <form id="banner">
+        <h2>Lage hue banner</h2>
+        <p class="hint" id="nobanner">Abhi koi banner nahi laga hai.</p>
+        <ul id="banners"></ul>
+        <h2>Naya banner</h2>
+        <p class="hint">Chaudi photo lagao, jaise 1200 x 600. PNG, JPG ya WebP, 1 MB tak. Ek se zyada hon toh ek ke baad ek dikhte hain.</p>
+        <fieldset>
+          <legend>Kab dikhe</legend>
+          <label class="pick"><input type="radio" name="mode" value="always" checked /><span>Har baar<small>Jab bhi koi game kholega</small></span></label>
+          <label class="pick"><input type="radio" name="mode" value="once" /><span>Sirf ek baar<small>Har phone par ek hi baar, naye player ko pehli baar kholne par</small></span></label>
+        </fieldset>
+        <label>Photo<input name="file" type="file" accept="image/png,image/jpeg,image/webp" required /></label>
+        <label>Dabane par khule<small>Zaroori nahi</small><input name="link" type="url" placeholder="https://..." /></label>
+        <button>Banner lagao</button>
+      </form>
+    </section>
+    <section data-page="push" hidden>
+      <form id="push">
+        <h2>Notification bhejo</h2>
+        <p class="hint" id="phones"></p>
+        <label>Title<input name="title" maxlength="60" required /></label>
+        <label>Message<textarea name="body" maxlength="200" rows="3" required></textarea></label>
+        <button>Sabko bhejo</button>
+      </form>
+      <h2 id="logh" hidden>Pehle bheje hue</h2>
+      <table id="log" hidden><thead><tr><th>Kab</th><th>Title</th><th>Haal</th><th>Fail</th><th>Pahunche</th></tr></thead><tbody></tbody></table>
+    </section>
+  </main>
+</div>
 <div id="msg" role="status"></div>
-<form id="login"><label>Admin key<input id="key" type="password" autocomplete="current-password" required /></label><button>Kholo</button></form>
-<main hidden>
-  <p id="online"></p>
-  <form id="live">
-    <h2>Maintenance</h2>
-    <label><input type="checkbox" name="maintenance" /> Game band rakho</label>
-    <label>Player ko kya dikhe<textarea name="maintenanceMessage" maxlength="200" required></textarea></label>
-    <h2>Force update</h2>
-    <label>Android: sabse purana chalne wala build<input name="minAndroidBuild" type="number" min="0" required /><small>versionCode. 0 = band. Naya version Play Store par sabko milne ke baad hi badhao.</small></label>
-    <label>iPhone: sabse purana chalne wala build<input name="minIosBuild" type="number" min="0" required /></label>
-    <label>App Store link<input name="iosUrl" type="url" placeholder="https://apps.apple.com/..." /></label>
-    <label>Player ko kya dikhe<textarea name="updateMessage" maxlength="200" required></textarea></label>
-    <button>Save karo</button>
-  </form>
-  <form id="banner">
-    <h2>Banner</h2>
-    <small>Game khulne par sabko dikhega. Chaudi photo achhi lagegi, jaise 1200 x 600. PNG, JPG ya WebP, 1 MB tak.</small>
-    <img id="now" alt="Abhi ka banner" hidden />
-    <label>Photo<input name="file" type="file" accept="image/png,image/jpeg,image/webp" required /></label>
-    <label>Dabane par khule (zaroori nahi)<input name="link" type="url" placeholder="https://..." /></label>
-    <button>Banner lagao</button> <button type="button" id="off" hidden>Banner hatao</button>
-  </form>
-  <form id="push">
-    <h2>Notification bhejo</h2>
-    <small id="phones"></small>
-    <label>Title<input name="title" maxlength="60" required /></label>
-    <label>Message<textarea name="body" maxlength="200" required></textarea></label>
-    <button>Sabko bhejo</button>
-    <div id="log"></div>
-  </form>
-</main>
 <script>
-  const $ = (s) => document.querySelector(s), live = $('#live').elements;
-  let key = sessionStorage.getItem('key') || '';
-  const say = (s) => ($('#msg').textContent = s);
+  const $ = (s) => document.querySelector(s), all = (s) => [...document.querySelectorAll(s)], live = $('#live').elements;
+  let key = sessionStorage.getItem('key') || '', timer = 0, hush = 0;
+  const say = (s) => { $('#msg').textContent = s; clearTimeout(hush); hush = setTimeout(() => ($('#msg').textContent = ''), 4500); };
   async function api(method, path, body) {
     const file = body instanceof Blob;
     const r = await fetch(path, { method, headers: { 'X-Admin-Key': key, 'Content-Type': file ? body.type : 'application/json' }, body: file ? body : body && JSON.stringify(body) });
@@ -60,22 +128,58 @@
     if (!j.ok) throw Error(j.error.message);
     return j;
   }
+  const row = (cells, tag = 'td') => { const r = document.createElement('tr'); for (const c of cells) r.append(Object.assign(document.createElement(tag), { textContent: c })); return r; };
+  // names are written by players: they only ever go in as text
+  function showRooms({ online, rooms }) {
+    $('#count').textContent = online.players ? `${online.players} log khel rahe hain` : 'Abhi koi online nahi hai';
+    $('#countnote').textContent = online.players ? `${online.rooms} room, har ek mein ${online.max} tak. Har 5 second mein khud badalta hai.` : 'Jo "Saath chalo" chalu karke khelega, uska naam yahan dikhega. Akele khelne wale yahan nahi dikhte.';
+    $('#rooms').replaceChildren(...rooms.map((r) => {
+      const d = document.createElement('div'), h = document.createElement('h3'), t = document.createElement('table'), b = document.createElement('tbody'), hd = document.createElement('thead');
+      d.className = 'room';
+      h.append('Room ' + r.no, Object.assign(document.createElement('span'), { textContent: `${r.players.length} / ${online.max}` }));
+      hd.append(row(['Naam', 'Gaadi', 'Kahan', 'Raftaar', 'Kab se'], 'th'));
+      b.append(...r.players.map((p) => row([p.name, p.car, p.city || 'Aa raha hai', p.kmh + ' km/h', p.minutes < 1 ? 'abhi aaya' : p.minutes + ' min'])));
+      t.append(hd, b);
+      d.append(h, t);
+      return d;
+    }));
+  }
   function pushInfo(p) {
-    $('#phones').textContent = p.ready ? `${p.phones} phone ne haan kaha hai` : 'Firebase abhi set nahi hai';
+    $('#phones').textContent = p.ready ? `${p.phones} phone ne khabar ke liye haan kaha hai` : 'Firebase abhi set nahi hai, isliye bhej nahi sakte. Tareeka backend ke README mein hai.';
     $('#push button').disabled = !p.ready;
-    $('#log').replaceChildren(...p.log.map((l) => Object.assign(document.createElement('p'), { textContent: `${l.created_at} UTC · ${l.title} · ${l.status} · ${l.sent} gaye, ${l.failed} fail, ${l.removed} hataye` })));
+    $('#log').hidden = $('#logh').hidden = !p.log.length;
+    $('#log tbody').replaceChildren(...p.log.map((l) => row([new Date(l.created_at.replace(' ', 'T') + 'Z').toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }), l.title, { sending: 'Ja raha hai', done: 'Bhej diya', error: 'Ruk gaya', interrupted: 'Beech mein ruka' }[l.status] || l.status, l.failed, l.sent])));
     if (p.log.some((l) => l.status === 'sending')) setTimeout(() => api('GET', '/api/admin/live').then((j) => pushInfo(j.push), (e) => say(e.message)), 4000);
   }
   function fill(j) {
-    for (const [k, v] of Object.entries(j.live)) k === 'maintenance' ? (live[k].checked = v) : (live[k].value = v);
+    for (const [k, v] of Object.entries(j.live)) if (live[k]) k === 'maintenance' ? (live[k].checked = v) : (live[k].value = v);
     pushInfo(j.push);
-    $('#online').textContent = `Abhi online: ${j.online.players} log, ${j.online.rooms} room`;
-    $('#now').hidden = $('#off').hidden = !j.banner;
-    if (j.banner) $('#now').src = '/api/banner/' + j.banner.id;
-    $('#login').hidden = true;
-    $('main').hidden = false;
+    $('#nobanner').hidden = j.banners.length > 0;
+    $('#banners').replaceChildren(...j.banners.map((b) => {
+      const li = document.createElement('li'), t = document.createElement('div'), x = document.createElement('button');
+      t.append(b.mode === 'once' ? 'Sirf ek baar' : 'Har baar', Object.assign(document.createElement('small'), { textContent: b.link || 'Koi link nahi' }));
+      Object.assign(x, { type: 'button', className: 'quiet', textContent: 'Hatao', onclick: () => confirm('Yeh banner hata dein?') && api('DELETE', '/api/admin/banner/' + b.id).then((j) => { fill(j); say('Banner hat gaya'); }, (e) => say(e.message)) });
+      li.append(Object.assign(new Image(), { src: '/api/banner/' + b.id, alt: 'Banner ' + b.id }), t, x);
+      return li;
+    }));
   }
-  const open = () => api('GET', '/api/admin/live').then((j) => { sessionStorage.setItem('key', key); say(''); fill(j); }, (e) => { sessionStorage.removeItem('key'); say(e.message); });
+  const look = () => document.hidden || $('[data-page=online]').hidden || api('GET', '/api/admin/rooms').then(showRooms, (e) => say(e.message));
+  function tab(n) {
+    for (const b of all('nav button')) b.setAttribute('aria-selected', b.dataset.tab === n);
+    for (const p of all('[data-page]')) p.hidden = p.dataset.page !== n;
+    look();
+  }
+  const open = () => api('GET', '/api/admin/live').then((j) => {
+    sessionStorage.setItem('key', key);
+    $('#login').hidden = true;
+    $('#app').hidden = false;
+    fill(j);
+    tab('online');
+    clearInterval(timer);
+    timer = setInterval(look, 5000);
+  }, (e) => { sessionStorage.removeItem('key'); say(e.message); });
+  $('nav').onclick = (e) => e.target.dataset.tab && tab(e.target.dataset.tab);
+  $('#out').onclick = () => { sessionStorage.removeItem('key'); location.reload(); };
   $('#login').onsubmit = (e) => { e.preventDefault(); key = $('#key').value; open(); };
   $('#live').onsubmit = (e) => {
     e.preventDefault();
@@ -86,14 +190,13 @@
   $('#banner').onsubmit = (e) => {
     e.preventDefault();
     const f = e.target.elements;
-    api('POST', '/api/admin/banner?link=' + encodeURIComponent(f.link.value.trim()), f.file.files[0]).then((j) => { e.target.reset(); fill(j); say('Banner lag gaya'); }, (e) => say(e.message));
+    api('POST', '/api/admin/banner?mode=' + f.mode.value + '&link=' + encodeURIComponent(f.link.value.trim()), f.file.files[0]).then((j) => { e.target.reset(); fill(j); say('Banner lag gaya'); }, (e) => say(e.message));
   };
-  $('#off').onclick = () => confirm('Banner hata dein?') && api('DELETE', '/api/admin/banner').then((j) => { fill(j); say('Banner hat gaya'); }, (e) => say(e.message));
   $('#push').onsubmit = (e) => {
     e.preventDefault();
     const f = e.target.elements;
     if (!confirm(`Sabko bhejein?\n\n${f.title.value}\n${f.body.value}`)) return;
-    api('POST', '/api/admin/push', { title: f.title.value, body: f.body.value }).then(() => { e.target.reset(); say('Ja raha hai...'); return open(); }).catch((e) => say(e.message));
+    api('POST', '/api/admin/push', { title: f.title.value, body: f.body.value }).then(() => api('GET', '/api/admin/live')).then((j) => { e.target.reset(); fill(j); say('Ja raha hai'); }).catch((e) => say(e.message));
   };
   if (key) open();
 </script>

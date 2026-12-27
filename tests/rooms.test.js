@@ -69,6 +69,11 @@ test('names, cars and places reach the others; rubbish does not', async () => {
     a.send(JSON.stringify([-1500.123, 415, 7.6, 1, 0, 0, 12, 1]));
     const m = await until(() => b.got.find((q) => q.t === 's'));
     assert.deepEqual(m.p, [[a.me.id, -1500.12, 415, 7.6, 1, 0, 0, 12, 1]]);
+    const get = (key) => fetch(`http://${s.at}/api/admin/rooms`, { headers: { 'X-Admin-Key': key } });
+    assert.equal((await get('wrong')).status, 401);
+    const l = await (await get(KEY)).json();
+    assert.equal(l.rooms.length, 1);
+    assert.deepEqual(l.rooms[0].players.map((p) => [p.name, p.car, p.city, p.kmh]), [['Raju', 'Chhoti', 'Balotra', 43], ['bMeenab', 'Chhoti', null, 0]]);
   } finally {
     await s.close();
   }
@@ -103,27 +108,50 @@ test('names are cleaned', () => {
   assert.equal(cleanName('\u202Eabc'), 'abc');
 });
 
-test('banner: upload, show, replace, remove', async () => {
+test('banner: several at once, two kinds, remove one', async () => {
   const s = await start(),
     png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(40)]),
     call = (method, path, body, key = KEY) => fetch(`http://${s.at}${path}`, { method, body, headers: { 'X-Admin-Key': key } });
   try {
-    assert.equal((await (await call('GET', '/api/status')).json()).banner, null);
+    assert.deepEqual((await (await call('GET', '/api/status')).json()).banners, []);
     assert.equal((await call('POST', '/api/admin/banner', png, 'no')).status, 401);
     assert.equal((await call('POST', '/api/admin/banner', '<svg onload=alert(1)>aaaaaaaaaaaaaaaaaaaaaaaa')).status, 400);
     assert.equal((await call('POST', '/api/admin/banner?link=javascript:alert(1)', png)).status, 400);
     assert.equal((await call('POST', '/api/admin/banner', Buffer.concat([png, Buffer.alloc(1024 * 1024)]))).status, 413);
-    assert.equal((await call('POST', '/api/admin/banner?link=' + encodeURIComponent('https://example.com/a'), png)).status, 201);
-    const b = (await (await call('GET', '/api/status')).json()).banner;
+    assert.equal((await call('POST', '/api/admin/banner?mode=once&link=' + encodeURIComponent('https://example.com/a'), png)).status, 201);
+    const b = (await (await call('GET', '/api/status')).json()).banners[0];
+    assert.equal(b.mode, 'once');
     assert.equal(b.link, 'https://example.com/a');
     const r = await call('GET', '/api/banner/' + b.id);
     assert.equal(r.headers.get('content-type'), 'image/png');
     assert.deepEqual(Buffer.from(await r.arrayBuffer()), png);
+    assert.equal((await call('POST', '/api/admin/banner?mode=kabhi', png)).status, 400);
     await call('POST', '/api/admin/banner', png);
+    const two = (await (await call('GET', '/api/status')).json()).banners;
+    assert.deepEqual(two.map((q) => q.mode), ['once', 'always']);
+    assert.equal((await call('DELETE', '/api/admin/banner/' + b.id, undefined, 'no')).status, 401);
+    await call('DELETE', '/api/admin/banner/' + b.id);
     assert.equal((await call('GET', '/api/banner/' + b.id)).status, 404);
-    await call('DELETE', '/api/admin/banner');
-    assert.equal((await (await call('GET', '/api/status')).json()).banner, null);
+    assert.deepEqual((await (await call('GET', '/api/status')).json()).banners, [two[1]]);
+    for (let i = 0; i < 9; i++) assert.equal((await call('POST', '/api/admin/banner', png)).status, 201);
+    assert.equal((await call('POST', '/api/admin/banner', png)).status, 409);
   } finally {
     await s.close();
   }
+});
+
+test('a database with the older banner table is brought up to date', async () => {
+  const { DatabaseSync } = await import('node:sqlite'),
+    { mkdtempSync, rmSync } = await import('node:fs'),
+    { tmpdir } = await import('node:os'),
+    { join } = await import('node:path'),
+    { createDatabase } = await import('../src/db.js'),
+    dir = mkdtempSync(join(tmpdir(), 'banner-')),
+    old = new DatabaseSync(join(dir, 'a.db'));
+  old.exec("CREATE TABLE banner (id INTEGER PRIMARY KEY AUTOINCREMENT, type TEXT NOT NULL, data BLOB NOT NULL, link TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT (datetime('now'))); INSERT INTO banner (type, data) VALUES ('image/png', x'00')");
+  old.close();
+  const db = createDatabase(join(dir, 'a.db'));
+  assert.equal(db.prepare('SELECT mode FROM banner').get().mode, 'always');
+  db.close();
+  rmSync(dir, { recursive: true });
 });

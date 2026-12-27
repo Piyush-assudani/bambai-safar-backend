@@ -5,7 +5,8 @@ import { HttpError, requireString } from '../validate.js';
 
 const PAGE = readFileSync(new URL('../admin.html', import.meta.url), 'utf8');
 
-const BANNER_MAX = 1024 * 1024;
+const BANNER_MAX = 1024 * 1024,
+  BANNERS = 10;
 /** what the bytes really are, whatever the browser called them */
 function imageType(b) {
   if (b.length > 24 && b.readUInt32BE(0) === 0x89504e47) return 'image/png';
@@ -13,7 +14,8 @@ function imageType(b) {
   if (b.length > 24 && b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP') return 'image/webp';
   return null;
 }
-const banner = (db) => db.prepare('SELECT id, link, created_at FROM banner ORDER BY id DESC LIMIT 1').get() || null;
+/** mode 'once': every phone sees it a single time; 'always': at every start of the game */
+const banners = (db) => db.prepare('SELECT id, link, mode FROM banner ORDER BY id').all();
 
 function pushToken(body) {
   const token = requireString(body.token, 'token', { min: 20, max: 4096 });
@@ -25,7 +27,7 @@ export function registerLiveRoutes(router) {
   // GET /api/status?platform=android&build=12 — asked by the game at start
   router.get('/api/status', ({ db, query }) => ({
     status: 200,
-    data: { ...statusFor(readLive(db), query.get('platform'), Number(query.get('build'))), banner: ((b) => b && { id: b.id, link: b.link })(banner(db)) },
+    data: { ...statusFor(readLive(db), query.get('platform'), Number(query.get('build'))), banners: banners(db) },
   }));
 
   // GET /api/banner/7 — the picture itself; a new upload gets a new number, so phones may keep it
@@ -54,7 +56,7 @@ export function registerLiveRoutes(router) {
 
   const overview = (db, fcm, rooms) => ({
     live: readLive(db),
-    banner: banner(db),
+    banners: banners(db),
     online: rooms.stats(),
     push: {
       ready: Boolean(fcm),
@@ -63,6 +65,8 @@ export function registerLiveRoutes(router) {
     },
   });
   router.get('/api/admin/live', ({ db, fcm, rooms }) => ({ status: 200, data: overview(db, fcm, rooms) }), { admin: true });
+  // GET /api/admin/rooms — the page asks every few seconds
+  router.get('/api/admin/rooms', ({ rooms }) => ({ status: 200, data: { online: rooms.stats(), rooms: rooms.list() } }), { admin: true });
   router.put(
     '/api/admin/live',
     ({ db, fcm, rooms, body }) => {
@@ -72,24 +76,26 @@ export function registerLiveRoutes(router) {
     { admin: true },
   );
 
-  // POST /api/admin/banner?link=https://... with the picture as the body; the new one replaces the old one
+  // POST /api/admin/banner?mode=once|always&link=https://... with the picture as the body
   router.post(
     '/api/admin/banner',
     ({ db, fcm, rooms, body, query }) => {
       const type = imageType(body),
-        link = query.get('link') || '';
+        link = query.get('link') || '',
+        mode = query.get('mode') || 'always';
       if (!type) throw new HttpError(400, 'Sirf PNG, JPG ya WebP photo chalegi');
       if (link && !(/^https:\/\/\S{4,300}$/.test(link) && URL.canParse(link))) throw new HttpError(400, 'Link https:// se shuru hona chahiye');
-      db.prepare('INSERT INTO banner (type, data, link) VALUES (?, ?, ?)').run(type, body, link);
-      db.prepare('DELETE FROM banner WHERE id < (SELECT MAX(id) FROM banner)').run();
+      if (mode !== 'once' && mode !== 'always') throw new HttpError(400, 'Banner kab dikhana hai, yeh chuno');
+      if (banners(db).length >= BANNERS) throw new HttpError(409, `${BANNERS} banner lage hain. Pehle ek hatao`, 'BANNER_FULL');
+      db.prepare('INSERT INTO banner (type, data, link, mode) VALUES (?, ?, ?, ?)').run(type, body, link, mode);
       return { status: 201, data: overview(db, fcm, rooms) };
     },
     { admin: true, raw: BANNER_MAX },
   );
   router.delete(
-    '/api/admin/banner',
-    ({ db, fcm, rooms }) => {
-      db.prepare('DELETE FROM banner').run();
+    '/api/admin/banner/:id',
+    ({ db, fcm, rooms, params }) => {
+      db.prepare('DELETE FROM banner WHERE id = ?').run(Number(params.id) || 0);
       return { status: 200, data: overview(db, fcm, rooms) };
     },
     { admin: true },

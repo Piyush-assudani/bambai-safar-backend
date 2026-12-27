@@ -35,7 +35,8 @@ export function attachRooms(server, { origins = [], ipOf, maxPlayers = 500, perI
     rooms = new Set(),
     ips = new Map();
   let count = 0,
-    nextId = 1;
+    nextId = 1,
+    nextRoom = 1;
 
   server.on('upgrade', (req, socket, head) => {
     const refuse = (code) => socket.end(`HTTP/1.1 ${code}\r\nConnection: close\r\n\r\n`);
@@ -94,7 +95,12 @@ export function attachRooms(server, { origins = [], ipOf, maxPlayers = 500, perI
     // the fullest room that still has a seat, so that nobody drives alone while others do
     let room = null;
     for (const r of rooms) if (r.size < ROOM_MAX && (!room || r.size > room.size)) room = r;
-    if (!room) rooms.add((room = new Set()));
+    if (!room) {
+      room = new Set();
+      room.no = nextRoom++;
+      rooms.add(room);
+    }
+    p.joined = Date.now();
     p.room = room;
     for (const q of room) send(q, JSON.stringify({ t: 'join', p: card(p) }));
     send(p, JSON.stringify({ t: 'in', id: p.id, max: ROOM_MAX, who: [...room].map(card) }));
@@ -133,6 +139,12 @@ export function attachRooms(server, { origins = [], ipOf, maxPlayers = 500, perI
   care.unref();
   return {
     stats: () => ({ players: [...rooms].reduce((n, r) => n + r.size, 0), rooms: rooms.size, max: ROOM_MAX }),
+    /** for the owner's page: who is in which room, in which vehicle, in which city */
+    list: () =>
+      [...rooms].map((r) => ({
+        no: r.no,
+        players: [...r].map((p) => ({ id: p.id, name: p.name, car: CARS_BY_ID[p.car].name, city: !p.s ? null : p.s[0] < -186 ? 'Balotra' : 'Mumbai', kmh: p.s ? Math.round(Math.abs(p.s[6]) * 3.6) : 0, minutes: Math.floor((Date.now() - p.joined) / 60_000) })),
+      })),
     close: () => {
       clearInterval(beat);
       clearInterval(care);

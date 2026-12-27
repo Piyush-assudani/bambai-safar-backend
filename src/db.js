@@ -116,6 +116,7 @@ export function createDatabase(dbPath) {
       type TEXT NOT NULL,
       data BLOB NOT NULL,
       link TEXT NOT NULL DEFAULT '',
+      mode TEXT NOT NULL DEFAULT 'always',
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
@@ -137,6 +138,10 @@ export function createDatabase(dbPath) {
     );
     UPDATE push_log SET status = 'interrupted' WHERE status = 'sending';
   `);
+  // databases made before there were two kinds of banner
+  if (!db.prepare('PRAGMA table_info(banner)').all().some((c) => c.name === 'mode')) {
+    db.exec("ALTER TABLE banner ADD COLUMN mode TEXT NOT NULL DEFAULT 'always'");
+  }
 
   return db;
 }

@@ -116,9 +116,10 @@ function clientIp(req, trustProxy) {
 }
 
 const sha = (s) => createHash('sha256').update(s).digest();
+const isAdmin = (req, adminKey) => adminKey.length >= 16 && timingSafeEqual(sha(String(req.headers['x-admin-key'] || '')), sha(adminKey));
 function requireAdmin(req, adminKey) {
   if (adminKey.length < 16) throw new HttpError(503, 'ADMIN_KEY server par set nahi hai (kam se kam 16 akshar)', 'ADMIN_OFF');
-  if (!timingSafeEqual(sha(String(req.headers['x-admin-key'] || '')), sha(adminKey))) {
+  if (!isAdmin(req, adminKey)) {
     throw new HttpError(401, 'Admin key galat hai', 'UNAUTHORIZED');
   }
 }
@@ -213,7 +214,8 @@ export function createApp(db, options = {}) {
 
       const ip = clientIp(req, trustProxy);
       const isAuthPath = pathname.startsWith('/api/auth/') || pathname.startsWith('/api/admin/');
-      const limit = isAuthPath ? authLimiter(`auth:${ip}`) : generalLimiter(`api:${ip}`);
+      // a wrong key is counted hard; the open page may ask often
+      const limit = isAuthPath && !(pathname.startsWith('/api/admin/') && isAdmin(req, adminKey)) ? authLimiter(`auth:${ip}`) : generalLimiter(`api:${ip}`);
       res.setHeader('X-RateLimit-Remaining', String(limit.remaining));
       if (!limit.allowed) {
         res.setHeader('Retry-After', String(limit.retryAfterSec));
