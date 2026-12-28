@@ -12,10 +12,10 @@ export function registerLeaderboardRoutes(router) {
   // GET /api/leaderboard?by=trips|earnings|distance|places|clean_driving&limit=20
   router.get('/api/leaderboard', ({ query, db }) => {
     const by = query.get('by') || 'trips';
-    if (!SORT_SQL[by]) {
+    if (!Object.hasOwn(SORT_SQL, by)) {
       throw new HttpError(400, `Invalid "by". Allowed: ${Object.keys(SORT_SQL).join(', ')}`);
     }
-    const limit = Math.max(1, Math.min(50, Number(query.get('limit')) || 20));
+    const limit = Math.max(1, Math.min(50, Math.trunc(Number(query.get('limit'))) || 20));
 
     const where = by === 'clean_driving' ? 'WHERE s.distance_m >= 500' : '';
     const rows = db

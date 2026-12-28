@@ -137,6 +137,9 @@ export function createDatabase(dbPath) {
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
     UPDATE push_log SET status = 'interrupted' WHERE status = 'sending';
+
+    CREATE TABLE IF NOT EXISTS reports (id INTEGER PRIMARY KEY, name TEXT NOT NULL, by TEXT NOT NULL, room INTEGER NOT NULL, at TEXT NOT NULL DEFAULT (datetime('now')));
+    CREATE TABLE IF NOT EXISTS admin_log (id INTEGER PRIMARY KEY, what TEXT NOT NULL, at TEXT NOT NULL DEFAULT (datetime('now')));
   `);
   // databases made before there were two kinds of banner
   if (!db.prepare('PRAGMA table_info(banner)').all().some((c) => c.name === 'mode')) {

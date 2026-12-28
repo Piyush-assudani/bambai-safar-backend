@@ -155,3 +155,86 @@ test('a database with the older banner table is brought up to date', async () =>
   db.close();
   rmSync(dir, { recursive: true });
 });
+
+test('friends meet by a code; a wrong code says so; strangers are not seated there', async () => {
+  const s = await start();
+  try {
+    const a = await s.join('Asha', { hi: { room: 'new' } });
+    assert.match(a.me.code, /^[A-Z]{4}$/);
+    const stranger = await s.join('Koi');
+    assert.equal(stranger.me.who.length, 0);
+    const b = await s.join('Bittu', { hi: { room: a.me.code.toLowerCase() } });
+    assert.deepEqual(b.me.who.map((q) => q.name), ['Asha']);
+    await assert.rejects(s.join('Galat', { hi: { room: 'ZZZZ' } }), /1000/);
+  } finally {
+    await s.close();
+  }
+});
+
+test('phrases are relayed, a race is won by whoever drives there, not by whoever hops', async () => {
+  const s = await start({ grid: 30 });
+  try {
+    const [a, b, c] = await Promise.all([s.join('Ek'), s.join('Do'), s.join('Teen')]),
+      put = (w, x) => w.send(JSON.stringify([x, 0, 0, 0, 0, 0, 10, 0, Math.floor(performance.now())]));
+    a.send(JSON.stringify({ t: 'say', n: 3 }));
+    assert.equal((await until(() => b.got.find((m) => m.t === 'say'))).n, 3);
+    for (const w of [a, b, c]) put(w, 0);
+    await new Promise((r) => setTimeout(r, 60));
+    a.send(JSON.stringify({ t: 'race', x: 20, z: 0 }));
+    assert.equal((await until(() => a.got.find((m) => m.t === 'no'))).why, 'far');
+    a.send(JSON.stringify({ t: 'race', x: 300, z: 0 }));
+    assert.equal((await until(() => c.got.find((m) => m.t === 'race'))).x, 300);
+    const [room] = s.server.rooms.list();
+    assert.equal(room.racing, true);
+    await new Promise((r) => setTimeout(r, 40));
+    put(c, 300); // carried there: does not count
+    for (let x = 50; x <= 300; x += 50) {
+      put(a, x);
+      if (x < 300) put(b, x);
+      await new Promise((r) => setTimeout(r, 8));
+    }
+    put(b, 295);
+    assert.deepEqual((await until(() => b.got.find((m) => m.t === 'raceend'))).top.map((q) => q[0]), [a.me.id, b.me.id]);
+  } finally {
+    await s.close();
+  }
+});
+
+test('a broken line gets its seat back; whoever hops about all the time is sent away', async () => {
+  const s = await start();
+  try {
+    const a = await s.join('Ek'),
+      b = await s.join('Do');
+    b.terminate();
+    await until(() => a.got.find((m) => m.t === 'out'));
+    const again = await s.join('Do', { hi: { back: b.me.token } });
+    assert.equal(again.me.id, b.me.id);
+    for (let i = 0; i < 20; i++) again.send(JSON.stringify([i % 2 ? 900 : -900, 0, 0, 0, 0, 0, 0, 0]));
+    await until(() => again.code === 1008);
+  } finally {
+    await s.close();
+  }
+});
+
+test('a player can be reported; the owner sees it, how the server is, and can take a copy home', async () => {
+  const s = await start(),
+    get = (path, key = KEY) => fetch(`http://${s.at}${path}`, { headers: { 'X-Admin-Key': key } });
+  try {
+    const a = await s.join('Ek'),
+      b = await s.join('Bura');
+    a.send(JSON.stringify({ t: 'report', id: b.me.id }));
+    await new Promise((r) => setTimeout(r, 60));
+    const h = await (await get('/api/admin/haal')).json();
+    assert.equal(h.reports[0].name, 'Bura');
+    assert.equal(h.rooms.connections, 2);
+    const copy = Buffer.from(await (await get('/api/admin/backup')).arrayBuffer());
+    assert.equal(copy.toString('latin1', 0, 15), 'SQLite format 3');
+    assert.equal((await get('/api/admin/backup', 'galat')).status, 401);
+    // addresses the game does not use are closed, and broken ones do not hurt
+    assert.equal((await fetch(`http://${s.at}/api/auth/guest`, { method: 'POST' })).status, 404);
+    assert.equal((await get('/api/banner/%')).status, 400);
+    assert.match((await get('/admin')).headers.get('content-security-policy'), /script-src 'nonce-/);
+  } finally {
+    await s.close();
+  }
+});

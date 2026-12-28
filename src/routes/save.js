@@ -38,7 +38,7 @@ export function registerSaveRoutes(router) {
 
     let nextCar = row.car;
     if ('car' in body) {
-      if (typeof body.car !== 'string' || !CARS_BY_ID[body.car]) {
+      if (typeof body.car !== 'string' || !Object.hasOwn(CARS_BY_ID, body.car)) {
         throw new HttpError(400, `Unknown car id. Allowed: ${Object.keys(CARS_BY_ID).join(', ')}`);
       }
       nextCar = body.car;

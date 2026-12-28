@@ -7,7 +7,7 @@ import { computeRepairCost, computeSawaariFare } from '../src/gameData.js';
 
 async function startTestServer(options = {}) {
   const db = createDatabase(':memory:');
-  const server = createApp(db, { rateLimitMax: 1000, authRateLimitMax: 1000, ...options });
+  const server = createApp(db, { accounts: true, rateLimitMax: 1000, authRateLimitMax: 1000, ...options });
 
   /** Dispatches straight through the real HTTP request listener (works even when loopback ports are sandboxed). */
   async function request(method, path, { body, token, adminKey } = {}) {

@@ -44,7 +44,7 @@ test('maintenance and force update reach only the right phones', async () => {
     let r = await ask('platform=android&build=12');
     assert.equal(r.maintenance, null);
     assert.equal(r.update, null);
-    await s.call('PUT', '/api/admin/live', { maintenance: true, maintenanceMessage: 'Kaam chal raha hai', minAndroidBuild: 13 });
+    await s.call('PUT', '/api/admin/live', { maintenance: true, maintenanceMessage: 'Kaam chal raha hai', minAndroidBuild: 13, latestAndroidBuild: 13 });
     r = await ask('platform=android&build=12');
     assert.equal(r.maintenance.message, 'Kaam chal raha hai');
     assert.ok(r.update);
@@ -104,7 +104,7 @@ test('push goes to every saved phone, drops dead tokens and counts', async () =>
 
 test('behind a proxy each player has their own limit, and a forged header does not help', async () => {
   const s = await start({ trustProxy: true, rateLimitMax: 2 });
-  const from = async (xff) => (await s.call('GET', '/api/status', null, { 'X-Forwarded-For': xff })).status;
+  const from = async (xff) => (await s.call('GET', '/api/config', null, { 'X-Forwarded-For': xff })).status;
   try {
     assert.equal(await from('1.1.1.1'), 200);
     assert.equal(await from('9.9.9.9, 1.1.1.1'), 200);

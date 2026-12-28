@@ -52,7 +52,13 @@
   .pick { display: flex; align-items: flex-start; gap: 10px; margin-top: 8px; padding: 12px 14px; background: #fff; border: 1px solid var(--line); border-radius: 10px }
   .pick input { width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--sea) }
   .pick:has(:checked) { border-color: var(--sea) }
-  @media (max-width: 560px) { th:nth-child(4), td:nth-child(4) { display: none } th, td { padding: 9px 10px } #banners li { flex-wrap: wrap } }
+  #shut { margin: 0 0 20px; padding: 12px 16px; border-radius: 10px; background: var(--bad); color: #fff; font-weight: 650 }
+  dl { display: grid; grid-template-columns: max-content 1fr; gap: 8px 22px; margin: 14px 0 0 }
+  dt { color: var(--soft) }
+  dd { margin: 0; font-weight: 600 }
+  dd.bad { color: var(--bad) }
+  a.go { display: inline-block; margin-top: 18px; padding: 11px 18px; border-radius: 9px; background: var(--go); color: #2a1f02; font-weight: 650; text-decoration: none; cursor: pointer }
+  @media (max-width: 560px) { #rooms th:nth-child(4), #rooms td:nth-child(4) { display: none } th, td { padding: 9px 10px } #banners li { flex-wrap: wrap } }
 </style>
 <form id="login">
   <h2>Bambai Safar admin</h2>
@@ -67,7 +73,9 @@
       <button type="button" role="tab" data-tab="live">Game band / update</button>
       <button type="button" role="tab" data-tab="banner">Banner</button>
       <button type="button" role="tab" data-tab="push">Notification</button>
+      <button type="button" role="tab" data-tab="haal">Server ka haal</button>
     </nav>
+    <p id="shut" hidden></p>
     <section data-page="online">
       <h2 id="count"></h2>
       <p class="hint" id="countnote"></p>
@@ -78,12 +86,16 @@
         <h2>Maintenance</h2>
         <label class="switch"><input type="checkbox" name="maintenance" /> Game sabke liye band rakho</label>
         <label>Player ko kya dikhe<textarea name="maintenanceMessage" maxlength="200" rows="2" required></textarea></label>
+        <button>Maintenance save karo</button>
+      </form>
+      <form id="force">
         <h2>Force update</h2>
-        <label>Android ka sabse purana chalne wala build<small>versionCode. 0 ka matlab band. Naya version Play Store par sabko milne ke baad hi badhao.</small><input name="minAndroidBuild" type="number" min="0" required /></label>
+        <label>Play Store par abhi kaunsa build hai<small>versionCode, Play Console mein "Production" ke neeche likha hota hai</small><input name="latestAndroidBuild" type="number" min="0" required /></label>
+        <label>Android ka sabse purana chalne wala build<small>versionCode. 0 ka matlab band. Isse purane build wale tab tak nahi khel payenge jab tak update na karein. Naya version sabko milne ke baad hi badhao.</small><input name="minAndroidBuild" type="number" min="0" required /></label>
         <label>iPhone ka sabse purana chalne wala build<input name="minIosBuild" type="number" min="0" required /></label>
         <label>App Store link<input name="iosUrl" type="url" placeholder="https://apps.apple.com/..." /></label>
         <label>Player ko kya dikhe<textarea name="updateMessage" maxlength="200" rows="2" required></textarea></label>
-        <button>Save karo</button>
+        <button>Update ka niyam save karo</button>
       </form>
     </section>
     <section data-page="banner" hidden>
@@ -103,6 +115,17 @@
         <button>Banner lagao</button>
       </form>
     </section>
+    <section data-page="haal" hidden>
+      <h2>Server ka haal</h2>
+      <dl id="sehat"></dl>
+      <button type="button" class="go" id="copy">Backup download karo</button>
+      <h2>Shikayatein</h2>
+      <table id="shikayat"><tbody></tbody></table>
+      <h2>Aakhri galtiyan</h2>
+      <table id="galti"><tbody></tbody></table>
+      <h2>Kya kya badla gaya</h2>
+      <table id="kisne"><tbody></tbody></table>
+    </section>
     <section data-page="push" hidden>
       <form id="push">
         <h2>Notification bhejo</h2>
@@ -118,8 +141,8 @@
 </div>
 <div id="msg" role="status"></div>
 <script>
-  const $ = (s) => document.querySelector(s), all = (s) => [...document.querySelectorAll(s)], live = $('#live').elements;
-  let key = sessionStorage.getItem('key') || '', timer = 0, hush = 0;
+  const $ = (s) => document.querySelector(s), all = (s) => [...document.querySelectorAll(s)], live = $('#live').elements, force = $('#force').elements;
+  let key = sessionStorage.getItem('key') || '', timer = 0, hush = 0, phones = 0;
   const say = (s) => { $('#msg').textContent = s; clearTimeout(hush); hush = setTimeout(() => ($('#msg').textContent = ''), 4500); };
   async function api(method, path, body) {
     const file = body instanceof Blob;
@@ -136,7 +159,7 @@
     $('#rooms').replaceChildren(...rooms.map((r) => {
       const d = document.createElement('div'), h = document.createElement('h3'), t = document.createElement('table'), b = document.createElement('tbody'), hd = document.createElement('thead');
       d.className = 'room';
-      h.append('Room ' + r.no, Object.assign(document.createElement('span'), { textContent: `${r.players.length} / ${online.max}` }));
+      h.append('Room ' + r.no + (r.friends ? ' (doston ka)' : '') + (r.racing ? ', race chal rahi hai' : ''), Object.assign(document.createElement('span'), { textContent: `${r.players.length} / ${online.max}` }));
       hd.append(row(['Naam', 'Gaadi', 'Kahan', 'Raftaar', 'Kab se'], 'th'));
       b.append(...r.players.map((p) => row([p.name, p.car, p.city || 'Aa raha hai', p.kmh + ' km/h', p.minutes < 1 ? 'abhi aaya' : p.minutes + ' min'])));
       t.append(hd, b);
@@ -152,7 +175,10 @@
     if (p.log.some((l) => l.status === 'sending')) setTimeout(() => api('GET', '/api/admin/live').then((j) => pushInfo(j.push), (e) => say(e.message)), 4000);
   }
   function fill(j) {
-    for (const [k, v] of Object.entries(j.live)) if (live[k]) k === 'maintenance' ? (live[k].checked = v) : (live[k].value = v);
+    for (const [k, v] of Object.entries(j.live)) for (const f of [live, force]) if (f[k]) k === 'maintenance' ? (f[k].checked = v) : (f[k].value = v);
+    $('#shut').hidden = !j.live.maintenance && !j.live.minAndroidBuild;
+    $('#shut').textContent = [j.live.maintenance && 'Maintenance chalu hai: Saath chalo band hai.', j.live.minAndroidBuild && `Build ${j.live.minAndroidBuild} se purane phone update maang rahe hain.`].filter(Boolean).join(' ');
+    phones = j.push.phones;
     pushInfo(j.push);
     $('#nobanner').hidden = j.banners.length > 0;
     $('#banners').replaceChildren(...j.banners.map((b) => {
@@ -167,6 +193,7 @@
   function tab(n) {
     for (const b of all('nav button')) b.setAttribute('aria-selected', b.dataset.tab === n);
     for (const p of all('[data-page]')) p.hidden = p.dataset.page !== n;
+    if (n === 'haal') api('GET', '/api/admin/haal').then(haal, (e) => say(e.message));
     look();
   }
   const open = () => api('GET', '/api/admin/live').then((j) => {
@@ -181,11 +208,37 @@
   $('nav').onclick = (e) => e.target.dataset.tab && tab(e.target.dataset.tab);
   $('#out').onclick = () => { sessionStorage.removeItem('key'); location.reload(); };
   $('#login').onsubmit = (e) => { e.preventDefault(); key = $('#key').value; open(); };
+  const save = (body, ask) => (!ask || confirm(ask)) && api('PUT', '/api/admin/live', body).then((j) => { fill(j); say('Save ho gaya'); }, (e) => say(e.message));
   $('#live').onsubmit = (e) => {
     e.preventDefault();
-    const b = { maintenance: live.maintenance.checked, maintenanceMessage: live.maintenanceMessage.value, updateMessage: live.updateMessage.value, minAndroidBuild: +live.minAndroidBuild.value, minIosBuild: +live.minIosBuild.value, iosUrl: live.iosUrl.value.trim() };
-    if ((b.maintenance || b.minAndroidBuild || b.minIosBuild) && !confirm('Isse players ka game ruk sakta hai. Save karein?')) return;
-    api('PUT', '/api/admin/live', b).then((j) => { fill(j); say('Save ho gaya'); }, (e) => say(e.message));
+    save({ maintenance: live.maintenance.checked, maintenanceMessage: live.maintenanceMessage.value }, live.maintenance.checked ? 'Maintenance CHALU karein? Players ko message dikhega aur Saath chalo band ho jayega. Akele woh khel sakte hain.' : '');
+  };
+  $('#force').onsubmit = (e) => {
+    e.preventDefault();
+    const b = { updateMessage: force.updateMessage.value, latestAndroidBuild: +force.latestAndroidBuild.value, minAndroidBuild: +force.minAndroidBuild.value, minIosBuild: +force.minIosBuild.value, iosUrl: force.iosUrl.value.trim() };
+    save(b, b.minAndroidBuild || b.minIosBuild ? `Android build ${b.minAndroidBuild || '-'} aur iPhone build ${b.minIosBuild || '-'} se purane sab phone game nahi khol payenge jab tak update na karein. Pakka?` : '');
+  };
+  const date = (s) => new Date(s.includes('T') ? s : s.replace(' ', 'T') + 'Z').toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
+  function haal(h) {
+    const list = (id, rows, none) => $(id).replaceChildren(...(rows.length ? rows.map((r) => row(r)) : [row([none])])), old = !h.backup || Date.now() - new Date(h.backup) > 2 * 864e5, up = h.uptimeSeconds;
+    $('#sehat').replaceChildren(...[
+      ['Kab se chal raha hai', up > 86400 ? `${Math.floor(up / 86400)} din` : up > 3600 ? `${Math.floor(up / 3600)} ghante` : `${Math.floor(up / 60)} minute`],
+      ['Judi hui lines', `${h.rooms.connections} / ${h.rooms.maxPlayers} (sabse zyada ${h.rooms.peak})`, h.rooms.connections > h.rooms.maxPlayers * 0.85],
+      ['Server ki der', `${h.delayMs} ms`, h.delayMs > 120],
+      ['Memory', `${h.memoryMB} MB`],
+      ['Lautaye gaye', String(h.rooms.refused), h.rooms.refused > 50],
+      ['Aakhri backup', h.backup ? date(h.backup) : 'Abhi tak nahi hua', old],
+    ].flatMap(([a, b, bad]) => [Object.assign(document.createElement('dt'), { textContent: a }), Object.assign(document.createElement('dd'), { textContent: b, className: bad ? 'bad' : '' })]));
+    list('#shikayat tbody', h.reports.map((r) => [r.name, r.n + ' baar', date(r.at)]), 'Kisi ki shikayat nahi');
+    list('#galti tbody', h.errors.map((r) => [date(r.at), r.message]), 'Koi galti nahi');
+    list('#kisne tbody', h.log.map((r) => [date(r.at), r.what]), 'Abhi kuch nahi badla');
+  }
+  $('#copy').onclick = async () => {
+    const r = await fetch('/api/admin/backup', { headers: { 'X-Admin-Key': key } });
+    if (!r.ok) return say('Backup nahi hua');
+    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(await r.blob()), download: `bambai-${new Date().toISOString().slice(0, 10)}.db` });
+    a.click();
+    say('Backup aa gaya. Ise sambhal kar rakho');
   };
   $('#banner').onsubmit = (e) => {
     e.preventDefault();
@@ -195,7 +248,7 @@
   $('#push').onsubmit = (e) => {
     e.preventDefault();
     const f = e.target.elements;
-    if (!confirm(`Sabko bhejein?\n\n${f.title.value}\n${f.body.value}`)) return;
+    if (!confirm(`${phones} phone par bhejein? Wapas nahi le sakte.\n\n${f.title.value}\n${f.body.value}`)) return;
     api('POST', '/api/admin/push', { title: f.title.value, body: f.body.value }).then(() => api('GET', '/api/admin/live')).then((j) => { e.target.reset(); fill(j); say('Ja raha hai'); }).catch((e) => say(e.message));
   };
   if (key) open();

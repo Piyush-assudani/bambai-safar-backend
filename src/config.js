@@ -58,6 +58,10 @@ export const config = {
   maxBodyBytes: 64 * 1024,
   /** Admin page password. Unset = admin is closed */
   adminKey: process.env.ADMIN_KEY || '',
+  /** The older account, save and leaderboard addresses. The game does not use them; closed unless asked for */
+  accounts: process.env.ENABLE_ACCOUNTS === '1',
+  /** Players behind one address: a mobile network puts thousands behind one */
+  perIp: Math.max(5, Number(process.env.PER_IP || 100)),
   /** Everybody online at once, over all rooms */
   maxPlayers: Math.max(10, Number(process.env.MAX_PLAYERS || 500)),
   /** Set to 1 only behind a proxy (Render, Railway, nginx...), so that each player is rate limited alone */

@@ -37,7 +37,7 @@ export function registerSawaariRoutes(router) {
 
       const dest =
         body.destination && typeof body.destination === 'string'
-          ? DESTINATIONS_BY_NAME[body.destination]
+          ? Object.hasOwn(DESTINATIONS_BY_NAME, body.destination) && DESTINATIONS_BY_NAME[body.destination]
           : pickRandom(DESTINATIONS);
       if (!dest) {
         throw new HttpError(
@@ -55,7 +55,7 @@ export function registerSawaariRoutes(router) {
       }
 
       const save = db.prepare('SELECT car FROM saves WHERE player_id = ?').get(user.id);
-      const carId = body.carId && CARS_BY_ID[body.carId] ? body.carId : save?.car || 'taxi';
+      const carId = typeof body.carId === 'string' && Object.hasOwn(CARS_BY_ID, body.carId) ? body.carId : save?.car || 'taxi';
 
       const fare = computeSawaariFare(startX, startZ, dest.x, dest.z);
       const distanceM = Math.round(Math.hypot(dest.x - startX, dest.z - startZ) * 10) / 10;
@@ -168,7 +168,7 @@ export function registerSawaariRoutes(router) {
   router.get(
     '/api/sawaari/history',
     ({ user, query, db }) => {
-      const limit = Math.max(1, Math.min(50, Number(query.get('limit')) || 20));
+      const limit = Math.max(1, Math.min(50, Math.trunc(Number(query.get('limit'))) || 20));
       const rows = db
         .prepare('SELECT * FROM sawaari_trips WHERE player_id = ? ORDER BY started_at DESC LIMIT ?')
         .all(user.id, limit);

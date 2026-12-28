@@ -2,6 +2,11 @@ import { readFileSync } from 'node:fs';
 import { readLive, statusFor, writeLive } from '../live.js';
 import { broadcast } from '../push.js';
 import { HttpError, requireString } from '../validate.js';
+import { backup, haal } from '../ops.js';
+import { rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+
+const PHONES = 200_000; // more than this are not phones
 
 const PAGE = readFileSync(new URL('../admin.html', import.meta.url), 'utf8');
 
@@ -17,6 +22,7 @@ function imageType(b) {
 /** mode 'once': every phone sees it a single time; 'always': at every start of the game */
 const banners = (db) => db.prepare('SELECT id, link, mode FROM banner ORDER BY id').all();
 
+const wrote = (db, what) => db.prepare('INSERT INTO admin_log (what) VALUES (?)').run(what.slice(0, 300));
 function pushToken(body) {
   const token = requireString(body.token, 'token', { min: 20, max: 4096 });
   if (!/^[\w:.-]+$/.test(token)) throw new HttpError(400, 'Invalid push token');
@@ -39,6 +45,7 @@ export function registerLiveRoutes(router) {
 
   // POST /api/push/register — only phones whose player said yes
   router.post('/api/push/register', ({ db, body }) => {
+    if (db.prepare('SELECT COUNT(*) AS n FROM push_tokens').get().n >= PHONES) throw new HttpError(503, 'List bhari hui hai');
     db.prepare(
       `INSERT INTO push_tokens (token) VALUES (?)
        ON CONFLICT(token) DO UPDATE SET updated_at = datetime('now')`,
@@ -70,7 +77,9 @@ export function registerLiveRoutes(router) {
   router.put(
     '/api/admin/live',
     ({ db, fcm, rooms, body }) => {
-      writeLive(db, body);
+      const was = readLive(db),
+        now = writeLive(db, body);
+      for (const k in now) if (now[k] !== was[k]) wrote(db, `${k}: ${was[k]} -> ${now[k]}`);
       return { status: 200, data: overview(db, fcm, rooms) };
     },
     { admin: true },
@@ -88,6 +97,7 @@ export function registerLiveRoutes(router) {
       if (mode !== 'once' && mode !== 'always') throw new HttpError(400, 'Banner kab dikhana hai, yeh chuno');
       if (banners(db).length >= BANNERS) throw new HttpError(409, `${BANNERS} banner lage hain. Pehle ek hatao`, 'BANNER_FULL');
       db.prepare('INSERT INTO banner (type, data, link, mode) VALUES (?, ?, ?, ?)').run(type, body, link, mode);
+      wrote(db, `banner lagaya (${mode})`);
       return { status: 201, data: overview(db, fcm, rooms) };
     },
     { admin: true, raw: BANNER_MAX },
@@ -96,7 +106,23 @@ export function registerLiveRoutes(router) {
     '/api/admin/banner/:id',
     ({ db, fcm, rooms, params }) => {
       db.prepare('DELETE FROM banner WHERE id = ?').run(Number(params.id) || 0);
+      wrote(db, `banner ${Number(params.id) || 0} hataya`);
       return { status: 200, data: overview(db, fcm, rooms) };
+    },
+    { admin: true },
+  );
+
+  // GET /api/admin/haal — is everything well?
+  router.get('/api/admin/haal', ({ db, rooms }) => ({ status: 200, data: haal(db, rooms) }), { admin: true });
+  // GET /api/admin/backup — a fresh copy of everything the server knows
+  router.get(
+    '/api/admin/backup',
+    ({ db }) => {
+      const file = backup(db, tmpdir()),
+        data = readFileSync(file);
+      rmSync(file);
+      wrote(db, 'backup download kiya');
+      return { file: data, type: 'application/vnd.sqlite3', download: `bambai-${new Date().toISOString().slice(0, 10)}.db` };
     },
     { admin: true },
   );
@@ -112,6 +138,7 @@ export function registerLiveRoutes(router) {
         throw new HttpError(409, 'Pichla message abhi ja raha hai', 'PUSH_BUSY');
       }
       const { lastInsertRowid } = db.prepare('INSERT INTO push_log (title, body) VALUES (?, ?)').run(title, text);
+      wrote(db, `notification: ${title}`);
       broadcast(db, fcm, lastInsertRowid, title, text).catch((e) => console.error('[push]', e));
       return { status: 202, data: { id: Number(lastInsertRowid) } };
     },

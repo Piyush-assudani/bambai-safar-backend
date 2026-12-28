@@ -62,7 +62,7 @@ export function registerGarageRoutes(router) {
 
       const result = runTx(db, () => {
         const save = db.prepare('SELECT * FROM saves WHERE player_id = ?').get(user.id);
-        const carId = body.carId && CARS_BY_ID[body.carId] ? body.carId : save.car;
+        const carId = typeof body.carId === 'string' && Object.hasOwn(CARS_BY_ID, body.carId) ? body.carId : save.car;
         const billedCost = computeRepairCost(carId, damageLevel);
 
         if (billedCost === 0) {
@@ -119,7 +119,7 @@ export function registerGarageRoutes(router) {
   router.get(
     '/api/garage/repairs',
     ({ user, query, db }) => {
-      const limit = Math.max(1, Math.min(50, Number(query.get('limit')) || 20));
+      const limit = Math.max(1, Math.min(50, Math.trunc(Number(query.get('limit'))) || 20));
       const repairs = db
         .prepare('SELECT * FROM repairs WHERE player_id = ? ORDER BY created_at DESC LIMIT ?')
         .all(user.id, limit);

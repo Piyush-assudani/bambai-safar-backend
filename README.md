@@ -49,6 +49,8 @@ npm test
 | `POST` | `/api/admin/banner` | `X-Admin-Key` | Add a banner, at most 10 (`?mode=once\|always&link=https://...`, PNG/JPG/WebP up to 1 MB). `once`: a single time per phone; `always`: at every start of the game |
 | `DELETE` | `/api/admin/banner/:id` | `X-Admin-Key` | Remove one banner |
 | `GET` | `/api/admin/rooms` | `X-Admin-Key` | Rooms with the players in them |
+| `GET` | `/api/admin/haal` | `X-Admin-Key` | How the server is: uptime, lines, errors, reports, last backup |
+| `GET` | `/api/admin/backup` | `X-Admin-Key` | A fresh copy of the database |
 | `GET` | `/admin` | Page | Admin page |
 | `GET` / `PUT` | `/api/admin/live` | `X-Admin-Key` | Read / change maintenance and force update |
 | `POST` | `/api/admin/push` | `X-Admin-Key` | Send a notification to every saved phone |
@@ -101,30 +103,54 @@ curl -s -X POST http://127.0.0.1:4000/api/sawaari/start \
   -d '{"startX":0,"startZ":760,"destination":"Gateway of India"}'
 ```
 
-## Maintenance, force update, push
+## Apne server par chalana (shuru se)
 
-1. **Host the backend** on an HTTPS address with a disk that survives restarts (`DB_PATH`). Set `NODE_ENV=production`, `HOST=0.0.0.0`, `JWT_SECRET`, `ADMIN_KEY`, and `TRUST_PROXY=1` if the host puts a proxy in front.
-2. Put that address in `frontend/.env.production` (`VITE_API=https://...`).
-3. **Push (Android):** make a Firebase project, add the Android app `com.bambaisafar.assudani`, save `google-services.json` in `frontend/android/app/`. In Firebase: Project settings > Service accounts > Generate new private key; keep that file on the server only and point `FIREBASE_SERVICE_ACCOUNT` at it.
-4. Raise `versionCode`, build with `npm run aab`, upload. Update the privacy policy page and the Data safety form first (`frontend/playstore/`).
-5. Open `https://your-server/admin`.
+1. **Server lo** jispar container (Docker) chalta ho aur ek **permanent disk** mile: Railway, Render ya koi VPS. Mumbai ke paas wala region chuno. Sirf **ek** copy chalao, kyunki rooms usi ki memory mein rehte hain.
+2. Disk ko `/data` par lagao. Isme banner, notification ke token aur roz ke backup rehte hain.
+3. Yeh variables bharo:
 
-Only builds made after step 2 listen to these switches. Raise the minimum build only after the new version is available to everyone on Play. If the server cannot be reached the game opens as usual.
+| Naam | Kya likhna hai |
+|---|---|
+| `ADMIN_KEY` | lamba random password (`openssl rand -hex 24` se bana lo). Isse admin panel khulta hai |
+| `TRUST_PROXY` | `1` (host aage HTTPS lagata hai, lagbhag sab lagate hain) |
+| `CORS_ORIGINS` | `https://localhost,capacitor://localhost` (Android aur iPhone app ka address) |
+| `MAX_PLAYERS` | `500` |
 
-### Hosting
+4. Deploy hone par `https://aapka-address/api/health` kholo. `"ok":true` dikhe toh server chal raha hai.
+5. `https://aapka-address/admin` kholo aur `ADMIN_KEY` daalo.
+6. Wahi address `frontend/.env.production` mein `VITE_API=` ke aage likho aur app dobara banao.
 
-`Dockerfile` runs on any host that takes a container (Railway, Render, Fly, a VPS). Give it:
+### Naya version daalna, aur wapas purane par jaana
 
-- a **persistent disk mounted at `/data`** (banner, push tokens, switches);
-- the variables `JWT_SECRET`, `ADMIN_KEY`, and `TRUST_PROXY=1` when the host puts HTTPS in front, which nearly all do;
-- **one instance only** and no sleeping when idle.
+Naya code push karo, host khud naya container chalayega. Khel rahe players 2-3 second mein apne aap wapas jud jaate hain. Kuch bigde toh host ke "Deployments" mein pichla wala chuno aur "Redeploy" dabao. Database waise ka waisa rehta hai.
 
-The game uses plain WebSockets (`wss://your-server/ws`) on the same address. Socket.IO is not needed: phones have WebSocket built in, and reconnecting, rooms and heartbeats are in `frontend/src/net.js` and `src/rooms.js`.
+### Agar band ho jaye
 
-**Rooms** need a host that allows WebSockets and keeps ONE process running: rooms live in that process, so do not start several copies. Try them with test drivers: `node tests/bots.mjs ws://127.0.0.1:4000/ws 5`.
+1. `/api/health` kholo. Nahi khulta toh host par "Restart" dabao.
+2. Host ke "Logs" dekho: har line mein samay aur `level` hai, `"level":"error"` wali padho. Wahi galtiyan admin panel ke "Server ka haal" mein bhi dikhti hain.
+3. Game bina server ke bhi chalta hai, sirf "Saath chalo", banner aur notification rukte hain.
+4. Muft alert: uptimerobot.com par `/api/health` daal do, band hote hi mail aayega.
+
+### Backup aur use wapas laana
+
+Server roz `/data/backups` mein ek copy banata hai aur aakhri 7 rakhta hai. Mahine mein ek baar admin panel > "Server ka haal" > "Backup download karo" se apne paas bhi rakho. Wapas laane ke liye: server roko, us file ko `/data/bambai-safar.db` ke naam se rakho (saath ki `-wal` aur `-shm` files hata do), server chalu karo.
+
+### Notification (Firebase)
+
+1. console.firebase.google.com par project banao, Android app `com.bambaisafar.assudani` jodo, `google-services.json` ko `frontend/android/app/` mein rakho.
+2. Project settings > Service accounts > "Generate new private key". Yeh file **sirf server par** rakhni hai: disk mein `/data/firebase.json` ke naam se daalo aur `FIREBASE_SERVICE_ACCOUNT=/data/firebase.json` likho.
+3. File galat ho toh bhi server chalta rahega, bas notification band rahega.
+
+### Force update
+
+Pehle naya version Play Store par sabko milne do. Phir admin panel mein "Play Store par abhi kaunsa build hai" bharo, uske baad hi sabse purana chalne wala build badhao. Server usse bada number lene se mana kar dega.
+
+### Kitne log chalenge
+
+`node tests/load.mjs 500` se naapa: 500 players par M5 Mac ka 11% ek core, 87 MB memory, har player 3-6 KB/s. Chhote server par bhi 500 aaram se hone chahiye, par apne host par yeh naap ek baar zaroor chalana. Naqli players ke saath khelne ke liye: `node tests/bots.mjs ws://127.0.0.1:4000/ws 5`.
 
 ## Notes
 
 - SQLite database file is created automatically at `backend/data/bambai-safar.db` (configurable via `DB_PATH`).
 - All economy rules (starting ₹500, taxi fare calculation, repair costs, challan fines, auto-deduct ₹50 buffer) match `frontend/src/`.
-- Whenever you're ready to connect `frontend/`, you can add an optional API sync helper there pointing to `http://localhost:4000`.
+- The account, save, sawaari, challan, garage, places and leaderboard addresses are closed unless `ENABLE_ACCOUNTS=1`: the game keeps everything on the phone and never calls them.

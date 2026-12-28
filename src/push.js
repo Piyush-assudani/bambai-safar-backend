@@ -54,6 +54,7 @@ export function createFcm({ file = config.firebaseServiceAccount, fetchFn = fetc
     if (r.ok) return 'sent';
     const text = await r.text();
     if (r.status === 404 && text.includes('UNREGISTERED')) return 'gone';
+    if (r.status === 400 && /INVALID_ARGUMENT/.test(text) && /token/i.test(text)) return 'gone'; // never was a real phone
     console.error(`[push] FCM ${r.status}: ${text.slice(0, 200)}`);
     return 'failed';
   }
@@ -72,7 +73,8 @@ export async function broadcast(db, fcm, logId, title, body) {
     const worker = async () => {
       while (i < tokens.length) {
         const token = tokens[i++];
-        const how = await fcm.sendOne(token, title, body).catch(() => 'failed');
+        let how = await fcm.sendOne(token, title, body).catch(() => 'failed');
+        if (how === 'failed') how = await fcm.sendOne(token, title, body).catch(() => 'failed'); // once more: most failures are a hiccup
         count[how]++;
         if (how === 'gone') db.prepare('DELETE FROM push_tokens WHERE token = ?').run(token);
       }

@@ -19,7 +19,7 @@ export function registerChallanRoutes(router) {
     '/api/challans',
     ({ user, query, db }) => {
       const status = query.get('status');
-      const limit = Math.max(1, Math.min(100, Number(query.get('limit')) || 30));
+      const limit = Math.max(1, Math.min(100, Math.trunc(Number(query.get('limit'))) || 30));
       const allowed = ['pending', 'paid', 'deferred', 'waived'];
       if (status && !allowed.includes(status)) {
         throw new HttpError(400, `status must be one of: ${allowed.join(', ')}`);

@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { config } from './config.js';
 import { extractBearer, verifyToken } from './auth.js';
 import { HttpError, isPlainObject } from './validate.js';
@@ -13,6 +13,7 @@ import { registerPlacesRoutes } from './routes/places.js';
 import { registerLeaderboardRoutes } from './routes/leaderboard.js';
 import { registerLiveRoutes } from './routes/live.js';
 import { attachRooms } from './rooms.js';
+import { log } from './ops.js';
 
 /** Lightweight pattern router supporting :param segments */
 function createRouter() {
@@ -55,7 +56,11 @@ function createRouter() {
         if (!m) continue;
         const params = {};
         r.keys.forEach((k, i) => {
-          params[k] = decodeURIComponent(m[i + 1]);
+          try {
+            params[k] = decodeURIComponent(m[i + 1]);
+          } catch {
+            throw new HttpError(400, 'Adhoora address', 'BAD_URL');
+          }
         });
         return { route: r, params };
       }
@@ -96,6 +101,7 @@ function setSecurityAndCorsHeaders(req, res) {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'no-referrer');
+  if (config.env === 'production') res.setHeader('Strict-Transport-Security', 'max-age=31536000');
 
   const origin = req.headers.origin;
   if (config.corsOrigins.includes('*')) {
@@ -112,7 +118,9 @@ function setSecurityAndCorsHeaders(req, res) {
 /** The address of the player: behind a trusted proxy it is the entry that proxy added last */
 function clientIp(req, trustProxy) {
   const via = trustProxy && String(req.headers['x-forwarded-for'] || '').split(',').pop().trim();
-  return via || req.socket.remoteAddress || 'unknown';
+  const ip = via || req.socket.remoteAddress || 'unknown';
+  // one home or phone owns a whole /64 of IPv6 addresses: counted as one
+  return ip.includes(':') && !ip.startsWith('::ffff:') ? ip.split(':').slice(0, 4).join(':') + '::' : ip;
 }
 
 const sha = (s) => createHash('sha256').update(s).digest();
@@ -177,13 +185,15 @@ async function readJsonBody(req, maxBytes) {
 export function createApp(db, options = {}) {
   const router = createRouter();
   registerMetaRoutes(router);
-  registerAuthRoutes(router);
-  registerSaveRoutes(router);
-  registerSawaariRoutes(router);
-  registerChallanRoutes(router);
-  registerGarageRoutes(router);
-  registerPlacesRoutes(router);
-  registerLeaderboardRoutes(router);
+  if (options.accounts ?? config.accounts) {
+    registerAuthRoutes(router);
+    registerSaveRoutes(router);
+    registerSawaariRoutes(router);
+    registerChallanRoutes(router);
+    registerGarageRoutes(router);
+    registerPlacesRoutes(router);
+    registerLeaderboardRoutes(router);
+  }
   registerLiveRoutes(router);
   const adminKey = options.adminKey ?? config.adminKey,
     trustProxy = options.trustProxy ?? config.trustProxy,
@@ -198,7 +208,11 @@ export function createApp(db, options = {}) {
     max: options.authRateLimitMax ?? config.authRateLimitMax,
   });
 
-  let rooms = null;
+  // what every phone asks at start must get through even when thousands share one address of a mobile network
+  const openLimiter = createRateLimiter({ windowMs: options.rateLimitWindowMs ?? config.rateLimitWindowMs, max: 20 * (options.rateLimitMax ?? config.rateLimitMax) }),
+    pushLimiter = createRateLimiter({ windowMs: options.rateLimitWindowMs ?? config.rateLimitWindowMs, max: Math.ceil((options.rateLimitMax ?? config.rateLimitMax) / 4) });
+  let rooms = null,
+    warned = false;
   const server = http.createServer(async (req, res) => {
     setSecurityAndCorsHeaders(req, res);
 
@@ -209,13 +223,18 @@ export function createApp(db, options = {}) {
     }
 
     try {
-      const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+      if (!URL.canParse(req.url || '/', 'http://localhost')) throw new HttpError(400, 'Adhoora address', 'BAD_URL');
+      const url = new URL(req.url || '/', 'http://localhost');
+      if (!trustProxy && !warned && req.headers['x-forwarded-for']) {
+        warned = true;
+        log('error', 'Server ek proxy ke peeche hai par TRUST_PROXY=1 nahi hai: sab players ek hi address se gine ja rahe hain');
+      }
       const pathname = url.pathname.length > 1 ? url.pathname.replace(/\/+$/, '') : url.pathname;
 
       const ip = clientIp(req, trustProxy);
       const isAuthPath = pathname.startsWith('/api/auth/') || pathname.startsWith('/api/admin/');
       // a wrong key is counted hard; the open page may ask often
-      const limit = isAuthPath && !(pathname.startsWith('/api/admin/') && isAdmin(req, adminKey)) ? authLimiter(`auth:${ip}`) : generalLimiter(`api:${ip}`);
+      const limit = isAuthPath && !(pathname.startsWith('/api/admin/') && isAdmin(req, adminKey)) ? authLimiter(`auth:${ip}`) : /^\/api\/(status|banner|health)/.test(pathname) ? openLimiter(`open:${ip}`) : pathname.startsWith('/api/push/') ? pushLimiter(`push:${ip}`) : generalLimiter(`api:${ip}`);
       res.setHeader('X-RateLimit-Remaining', String(limit.remaining));
       if (!limit.allowed) {
         res.setHeader('Retry-After', String(limit.retryAfterSec));
@@ -257,13 +276,15 @@ export function createApp(db, options = {}) {
       });
 
       if (result.file) {
-        res.writeHead(200, { 'Content-Type': result.type, 'Content-Length': result.file.length, 'Cache-Control': 'public, max-age=31536000, immutable' });
+        res.writeHead(200, { 'Content-Type': result.type, 'Content-Length': result.file.length, 'Cache-Control': result.download ? 'no-store' : 'public, max-age=31536000, immutable', ...(result.download && { 'Content-Disposition': `attachment; filename="${result.download}"` }) });
         res.end(result.file);
         return;
       }
       if (result.html) {
-        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-        res.end(result.html);
+        // only the page's own script may run, and it may talk to nobody else
+        const nonce = randomBytes(12).toString('base64');
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': `default-src 'none'; img-src 'self' blob:; connect-src 'self'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'` });
+        res.end(result.html.replace('<style>', `<style nonce="${nonce}">`).replace('<script>', `<script nonce="${nonce}">`));
         return;
       }
       sendJson(res, result.status || 200, { ok: true, ...result.data });
@@ -275,7 +296,7 @@ export function createApp(db, options = {}) {
         });
         return;
       }
-      console.error('[bambai-safar-backend] Unhandled error:', err);
+      log('error', `${req.method} ${req.url?.split('?')[0]}: ${err.message}`, { stack: err.stack });
       sendJson(res, 500, {
         ok: false,
         error: { code: 'INTERNAL_ERROR', message: 'Kuch gadbad ho gayi server par' },
@@ -287,6 +308,8 @@ export function createApp(db, options = {}) {
     origins: options.corsOrigins ?? config.corsOrigins,
     ipOf: (req) => clientIp(req, trustProxy),
     maxPlayers: config.maxPlayers,
+    perIp: config.perIp,
+    onReport: (r) => db.prepare('INSERT INTO reports (name, by, room) VALUES (?, ?, ?)').run(r.name, r.by, r.room),
     ...options.rooms,
   });
   server.on('close', rooms.close);
